@@ -1,1 +1,75 @@
 
+name: Inspect source archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Inspect Android project files
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download repository files
+        uses: actions/checkout@v4
+
+      - name: Check and unpack source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          archive="$(find . -maxdepth 2 -type f -name 'PRO_File_Manager_Source_v0.2.1.zip' -print -quit)"
+          if [[ -z "$archive" ]]; then
+            echo "::error::Source ZIP was not found."
+            exit 1
+          fi
+
+          mkdir -p inspect/unpacked
+          echo "Checking archive: $archive"
+          unzip -t "$archive"
+          unzip -q "$archive" -d inspect/unpacked
+
+          find inspect/unpacked -type f -printf '%P\n' | sort > inspect/file-list.txt
+
+          find inspect/unpacked -type f \
+            \( -name 'gradlew' \
+            -o -name 'settings.gradle' \
+            -o -name 'settings.gradle.kts' \
+            -o -name 'build.gradle' \
+            -o -name 'build.gradle.kts' \
+            -o -name 'gradle-wrapper.properties' \
+            -o -name 'pubspec.yaml' \
+            -o -name 'AndroidManifest.xml' \
+            -o -name 'package.json' \) \
+            -printf '%P\n' | sort > inspect/build-files.txt
+
+          {
+            echo "## Source archive inspection"
+            echo "Archive: \`$archive\`"
+            echo
+            echo "ZIP integrity: passed"
+            echo
+            echo "### Build-related files"
+            if [[ -s inspect/build-files.txt ]]; then
+              sed 's/^/- /' inspect/build-files.txt
+            else
+              echo "No build markers found."
+            fi
+            echo
+            echo "### Files inside archive (first 200)"
+            echo '```text'
+            sed -n '1,200p' inspect/file-list.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-inspection-report
+          path: inspect/
+          if-no-files-found: error
+          retention-days: 7
+
