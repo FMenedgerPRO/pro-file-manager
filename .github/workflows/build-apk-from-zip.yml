@@ -1,7 +1,8 @@
-- name: Set up Android SDK
-  uses: android-actions/setup-android@v4
-  with:
-    packages: platform-tools
+
+name: Build Android APK
+
+on:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -9,22 +10,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Extract updated Android project
-        run: |
-          set -euo pipefail
-          ARCHIVE="PRO_File_Manager_v0.3.0_ZIP_support.zip"
-          test -f "$ARCHIVE" || {
-            echo "Source archive not found: $ARCHIVE"
-            echo "Upload the updated project ZIP to the repository root first."
-            exit 1
-          }
-          mkdir -p .build
-          unzip -q "$ARCHIVE" -d .build
-          test -f .build/PRO_File_Manager/app/build.gradle.kts
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -32,23 +21,67 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Extract source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+          archive="$(find . -maxdepth 3 -type f \
+            -name 'PRO_File_Manager_Source_v0.2.1.zip' \
+            -print -quit)"
 
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          if [[ -z "$archive" ]]; then
+            echo "::error::Source ZIP not found"
+            exit 1
+          fi
 
-      - name: Build debug APK
-        run: gradle -p .build/PRO_File_Manager assembleDebug
+          mkdir -p "$GITHUB_WORKSPACE/source"
+          unzip -q "$archive" -d "$GITHUB_WORKSPACE/source"
 
-      - name: Upload debug APK
+          gradlew="$(find "$GITHUB_WORKSPACE/source" \
+            -type f -name gradlew -print -quit)"
+
+          if [[ -z "$gradlew" ]]; then
+            echo "::error::Gradle wrapper gradlew not found"
+            find "$GITHUB_WORKSPACE/source" -maxdepth 5 -type f
+            exit 1
+          fi
+
+          project_dir="$(dirname "$gradlew")"
+          chmod +x "$gradlew"
+
+          echo "PROJECT_DIR=$project_dir" >> "$GITHUB_ENV"
+
+      - name: Compile APK
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$GITHUB_WORKSPACE/apk-output"
+
+          find "$PROJECT_DIR" -type f \
+            -path '*/build/outputs/apk/*' \
+            -name '*.apk' \
+            -exec cp {} "$GITHUB_WORKSPACE/apk-output/" \;
+
+          if ! find "$GITHUB_WORKSPACE/apk-output" \
+            -type f -name '*.apk' -print -quit | grep -q .; then
+            echo "::error::APK file was not generated"
+            exit 1
+          fi
+
+          ls -lh "$GITHUB_WORKSPACE/apk-output"
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: PRO-File-Manager-debug-v0.3.0
-          path: .build/PRO_File_Manager/app/build/outputs/apk/debug/app-debug.apk
+          name: android-debug-apk
+          path: apk-output/*.apk
           if-no-files-found: error
+          retention-days: 14
