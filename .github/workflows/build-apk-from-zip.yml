@@ -1,7 +1,7 @@
-name: Build APK from source ZIP
-
-on:
-  workflow_dispatch:
+- name: Set up Android SDK
+  uses: android-actions/setup-android@v4
+  with:
+    packages: platform-tools
 
 permissions:
   contents: read
