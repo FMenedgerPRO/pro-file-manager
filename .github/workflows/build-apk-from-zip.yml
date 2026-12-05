@@ -1,0 +1,54 @@
+name: Build APK from source ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract updated Android project
+        run: |
+          set -euo pipefail
+          ARCHIVE="PRO_File_Manager_v0.3.0_ZIP_support.zip"
+          test -f "$ARCHIVE" || {
+            echo "Source archive not found: $ARCHIVE"
+            echo "Upload the updated project ZIP to the repository root first."
+            exit 1
+          }
+          mkdir -p .build
+          unzip -q "$ARCHIVE" -d .build
+          test -f .build/PRO_File_Manager/app/build.gradle.kts
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build debug APK
+        run: gradle -p .build/PRO_File_Manager assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PRO-File-Manager-debug-v0.3.0
+          path: .build/PRO_File_Manager/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
